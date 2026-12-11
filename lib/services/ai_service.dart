@@ -469,7 +469,12 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
 
   /// Send a task execution message — no conversation history, low temperature, limited tokens.
   /// This is much faster and cheaper than sendMessage.
-  Future<AiResponse> sendTaskMessage(String systemPrompt, String prompt) async {
+  /// Optionally attaches a base64-encoded PNG screenshot for vision-capable models.
+  Future<AiResponse> sendTaskMessage(
+    String systemPrompt,
+    String prompt, {
+    String? screenshotBase64,
+  }) async {
     if (_apiKey == null || _apiKey!.isEmpty) {
       throw Exception('API Key is not configured. Please go to Settings.');
     }
@@ -480,9 +485,22 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
     while (true) {
       try {
         currentTry++;
+        final dynamic userContent =
+            (screenshotBase64 != null && screenshotBase64.isNotEmpty)
+                ? [
+                    {'type': 'text', 'text': prompt},
+                    {
+                      'type': 'image_url',
+                      'image_url': {
+                        'url': 'data:image/png;base64,$screenshotBase64',
+                      },
+                    },
+                  ]
+                : prompt;
+
         final messages = [
           if (_useSystemPrompt) {'role': 'system', 'content': systemPrompt},
-          {'role': 'user', 'content': prompt},
+          {'role': 'user', 'content': userContent},
         ];
 
         String requestUrl = _baseUrl;

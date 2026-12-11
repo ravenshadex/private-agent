@@ -250,6 +250,23 @@ Rules:
         name: 'PrivateAgent',
       );
 
+      // If accessibility tree has no/minimal elements (e.g. inside a game canvas),
+      // capture a screenshot so a vision-capable model can see the screen.
+      String? screenshotBase64;
+      final elementLines = screenContent
+          .split('\n')
+          .where((l) => l.trim().startsWith('['))
+          .length;
+      if (elementLines <= 2) {
+        screenshotBase64 = await _screenService.takeScreenshot();
+        if (screenshotBase64 != null && screenshotBase64.isNotEmpty) {
+          developer.log(
+            'Captured screenshot for vision fallback (elements=$elementLines)',
+            name: 'PrivateAgent',
+          );
+        }
+      }
+
       // Determine previous result string
       final prevResultStr = step > 0 && results.isNotEmpty
           ? '\nPREVIOUS ACTION RESULT: ${results.last}\n'
@@ -262,12 +279,16 @@ Rules:
             '\n\nWARNING: You have failed $consecutiveFailures times in a row with the same approach. You MUST try a completely different action. If open_app failed, try press_home and look for the app icon on the home screen instead. If click_text failed, use click_at with coordinates. Do NOT repeat the same failed action.';
       }
 
+      final visionHint = (screenshotBase64 != null && screenshotBase64.isNotEmpty)
+          ? '\n\nA SCREENSHOT of the current screen is attached. Because the accessibility tree has few or no elements (e.g. a game), inspect the screenshot image to locate buttons/controls and use `click_at` with (x, y) coordinates.'
+          : '';
+
       // 2. Build the prompt (system prompt is sent separately via sendTaskMessage)
       final prompt =
           '''TASK: $userGoal
 
 CURRENT SCREEN TEXT DUMP:
-$screenContent$prevResultStr$failureHint
+$screenContent$prevResultStr$failureHint$visionHint
 Step ${step + 1}/${_aiService.maxSteps}. Look at the text dump and coordinates. What is the next action?''';
 
       developer.log('=== AI PROMPT ===\n$prompt', name: 'PrivateAgent');
@@ -276,7 +297,11 @@ Step ${step + 1}/${_aiService.maxSteps}. Look at the text dump and coordinates. 
       String response;
       try {
         _cancelCompleter = Completer<void>();
-        final aiFuture = _aiService.sendTaskMessage(_taskSystemPrompt, prompt);
+        final aiFuture = _aiService.sendTaskMessage(
+          _taskSystemPrompt,
+          prompt,
+          screenshotBase64: screenshotBase64,
+        );
 
         // Race: whichever finishes first wins
         final result = await Future.any([
